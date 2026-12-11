@@ -1,0 +1,45 @@
+name: Validate
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check frontend syntax
+        run: node --check dist/animated-background.js
+
+      - name: Frontend tests
+        run: node --test tests/animated-background.test.cjs
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installer and downloader tests
+        run: python3 -m unittest discover -s haos/tests -v
+
+      - name: Validate JSON files
+        run: |
+          python3 - <<'PY'
+          import json
+          for path in ("hacs.json", "haos/sources.json"):
+              with open(path, encoding="utf-8") as handle:
+                  json.load(handle)
+          PY
+
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
+      - name: Shell syntax and lint
+        run: |
+          bash -n install.sh haos/install.sh haos/update_videos.sh
+          shellcheck install.sh haos/install.sh haos/update_videos.sh

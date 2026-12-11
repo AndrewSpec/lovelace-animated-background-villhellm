@@ -1,4 +1,6 @@
 {
-    "name": "Lovelace Animated Background",
-    "render_readme": true
+  "name": "Animated Background (local video fork)",
+  "render_readme": true,
+  "filename": "dist/animated-background.js",
+  "homeassistant": "2024.8.0"
 }

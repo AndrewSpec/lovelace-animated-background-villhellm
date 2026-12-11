@@ -1,0 +1,52 @@
+# Animated Background configuration example.
+# Copy this whole animated_background block into your dashboard's raw configuration.
+# Replace weather.home with your weather entity if needed.
+animated_background:
+  default_url: "/local/animated-background/ypy8bw9fgw1zv2b4htp2.hd.mp4"
+  entity: weather.home
+  transparent_panel: true
+  video_cache:
+    enabled: true
+    refresh_hours: 24
+    max_entries: 32
+  state_url:
+    "sunny":
+      - "/local/animated-background/hlhff0h8md4ev0kju5be.hd.mp4"
+      - "/local/animated-background/zjqsoc6ecqhntpl5vacs.hd.mp4"
+      - "/local/animated-background/jvw1avupguhfbo11betq.hd.mp4"
+      - "/local/animated-background/8cmeusxf3pkanai43djs.hd.mp4"
+      - "/local/animated-background/guwb10mfddctfvwioaex.hd.mp4"
+    "partlycloudy":
+      - "/local/animated-background/13e0s6coh6ayapvdyqnv.hd.mp4"
+      - "/local/animated-background/aorl3skmssy7udwopk22.hd.mp4"
+      - "/local/animated-background/qed6wvf2igukiioykg3r.hd.mp4"
+      - "/local/animated-background/3rd72eezaj6d23ahlo7y.hd.mp4"
+      - "/local/animated-background/9m11gd43m6qn3y93ntzp.hd.mp4"
+      - "/local/animated-background/hrkw2m8eofib9sk7t1v2.hd.mp4"
+    "cloudy":
+      - "/local/animated-background/13e0s6coh6ayapvdyqnv.hd.mp4"
+      - "/local/animated-background/aorl3skmssy7udwopk22.hd.mp4"
+      - "/local/animated-background/qed6wvf2igukiioykg3r.hd.mp4"
+      - "/local/animated-background/3rd72eezaj6d23ahlo7y.hd.mp4"
+      - "/local/animated-background/9m11gd43m6qn3y93ntzp.hd.mp4"
+      - "/local/animated-background/hrkw2m8eofib9sk7t1v2.hd.mp4"
+    "mostlycloudy":
+      - "/local/animated-background/e95h5cqyvhnrk4ytqt4q.hd.mp4"
+      - "/local/animated-background/l2bjw34wnusyf5q2qq3p.hd.mp4"
+      - "/local/animated-background/rrgta099ulami3zb9fd2.hd.mp4"
+    "clear-night":
+      - "/local/animated-background/x9dr8caygivq5secll7i.hd.mp4"
+      - "/local/animated-background/v26zyfd6yf0r33s46vpe.hd.mp4"
+      - "/local/animated-background/ypy8bw9fgw1zv2b4htp2.hd.mp4"
+      - "/local/animated-background/rosz2gi676xhkiw1ut6i.hd.mp4"
+    "fog":
+      - "/local/animated-background/vwqzlk4turo2449be9uf.hd.mp4"
+      - "/local/animated-background/5363uhabodwwrzgnq6vx.hd.mp4"
+    "rainy":
+      - "/local/animated-background/f0w23bd0enxur5ff0bxz.hd.mp4"
+    "lightning":
+      - "/local/animated-background/sbk5sc03j7vay52r3e4o.hd.mp4"
+    "snowy-rainy":
+      - "/local/animated-background/ykgpjn09rt49e8e1qx3b.hd.mp4"
+    "snowy":
+      - "/local/animated-background/ykgpjn09rt49e8e1qx3b.hd.mp4"

@@ -1,0 +1,80 @@
+{
+  "default": "ypy8bw9fgw1zv2b4htp2",
+  "states": {
+    "sunny": [
+      "hlhff0h8md4ev0kju5be",
+      "zjqsoc6ecqhntpl5vacs",
+      "jvw1avupguhfbo11betq",
+      "8cmeusxf3pkanai43djs",
+      "guwb10mfddctfvwioaex"
+    ],
+    "partlycloudy": [
+      "13e0s6coh6ayapvdyqnv",
+      "aorl3skmssy7udwopk22",
+      "qed6wvf2igukiioykg3r",
+      "3rd72eezaj6d23ahlo7y",
+      "9m11gd43m6qn3y93ntzp",
+      "hrkw2m8eofib9sk7t1v2"
+    ],
+    "cloudy": [
+      "13e0s6coh6ayapvdyqnv",
+      "aorl3skmssy7udwopk22",
+      "qed6wvf2igukiioykg3r",
+      "3rd72eezaj6d23ahlo7y",
+      "9m11gd43m6qn3y93ntzp",
+      "hrkw2m8eofib9sk7t1v2"
+    ],
+    "mostlycloudy": [
+      "e95h5cqyvhnrk4ytqt4q",
+      "l2bjw34wnusyf5q2qq3p",
+      "rrgta099ulami3zb9fd2"
+    ],
+    "clear-night": [
+      "x9dr8caygivq5secll7i",
+      "v26zyfd6yf0r33s46vpe",
+      "ypy8bw9fgw1zv2b4htp2",
+      "rosz2gi676xhkiw1ut6i"
+    ],
+    "fog": [
+      "vwqzlk4turo2449be9uf",
+      "5363uhabodwwrzgnq6vx"
+    ],
+    "rainy": [
+      "f0w23bd0enxur5ff0bxz"
+    ],
+    "lightning": [
+      "sbk5sc03j7vay52r3e4o"
+    ],
+    "snowy-rainy": [
+      "ykgpjn09rt49e8e1qx3b"
+    ],
+    "snowy": [
+      "ykgpjn09rt49e8e1qx3b"
+    ]
+  },
+  "ids": [
+    "ypy8bw9fgw1zv2b4htp2",
+    "hlhff0h8md4ev0kju5be",
+    "zjqsoc6ecqhntpl5vacs",
+    "jvw1avupguhfbo11betq",
+    "8cmeusxf3pkanai43djs",
+    "guwb10mfddctfvwioaex",
+    "13e0s6coh6ayapvdyqnv",
+    "aorl3skmssy7udwopk22",
+    "qed6wvf2igukiioykg3r",
+    "3rd72eezaj6d23ahlo7y",
+    "9m11gd43m6qn3y93ntzp",
+    "hrkw2m8eofib9sk7t1v2",
+    "e95h5cqyvhnrk4ytqt4q",
+    "l2bjw34wnusyf5q2qq3p",
+    "rrgta099ulami3zb9fd2",
+    "x9dr8caygivq5secll7i",
+    "v26zyfd6yf0r33s46vpe",
+    "rosz2gi676xhkiw1ut6i",
+    "vwqzlk4turo2449be9uf",
+    "5363uhabodwwrzgnq6vx",
+    "f0w23bd0enxur5ff0bxz",
+    "sbk5sc03j7vay52r3e4o",
+    "ykgpjn09rt49e8e1qx3b"
+  ]
+}

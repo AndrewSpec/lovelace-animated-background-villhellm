@@ -1,0 +1,5 @@
+# Add this entry to the existing shell_command: section in configuration.yaml.
+# If your configuration.yaml uses "shell_command: !include ...", add it to that file instead.
+shell_command:
+  animated_background_update_video: >-
+    /bin/sh /config/animated-background-haos/update_videos.sh {{ video_id }}

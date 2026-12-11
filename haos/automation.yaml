@@ -1,0 +1,52 @@
+alias: "Animated Background - refresh videos"
+description: "Weekly check of the local background videos. Failed downloads keep the previous file."
+triggers:
+  - trigger: time
+    at: "04:15:00"
+conditions:
+  - condition: time
+    weekday:
+      - sun
+actions:
+  - repeat:
+      for_each:
+        - "13e0s6coh6ayapvdyqnv"
+        - "3rd72eezaj6d23ahlo7y"
+        - "5363uhabodwwrzgnq6vx"
+        - "8cmeusxf3pkanai43djs"
+        - "9m11gd43m6qn3y93ntzp"
+        - "aorl3skmssy7udwopk22"
+        - "e95h5cqyvhnrk4ytqt4q"
+        - "f0w23bd0enxur5ff0bxz"
+        - "guwb10mfddctfvwioaex"
+        - "hlhff0h8md4ev0kju5be"
+        - "hrkw2m8eofib9sk7t1v2"
+        - "jvw1avupguhfbo11betq"
+        - "l2bjw34wnusyf5q2qq3p"
+        - "qed6wvf2igukiioykg3r"
+        - "rosz2gi676xhkiw1ut6i"
+        - "rrgta099ulami3zb9fd2"
+        - "sbk5sc03j7vay52r3e4o"
+        - "v26zyfd6yf0r33s46vpe"
+        - "vwqzlk4turo2449be9uf"
+        - "x9dr8caygivq5secll7i"
+        - "ykgpjn09rt49e8e1qx3b"
+        - "ypy8bw9fgw1zv2b4htp2"
+        - "zjqsoc6ecqhntpl5vacs"
+      sequence:
+        - action: shell_command.animated_background_update_video
+          data:
+            video_id: "{{ repeat.item }}"
+          response_variable: result
+        - if:
+            - condition: template
+              value_template: "{{ result.returncode != 0 }}"
+          then:
+            - action: system_log.write
+              data:
+                level: error
+                logger: animated_background.download
+                message: >-
+                  Failed to refresh {{ repeat.item }}:
+                  {{ result.stderr | default('no details') }}
+mode: single

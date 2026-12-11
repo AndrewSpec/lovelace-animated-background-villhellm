@@ -1,363 +1,275 @@
-# MAJOR BREAKING CHANGE IN v0.5.0+
-YOUR ANIMATED BACKGROUND CONFIGURATION WILL NEED TO BE UPDATED, follow the new configuration guidelines below.
+# Animated Background for Home Assistant
 
-# Animated Lovelace Background
+An animated video background for Lovelace dashboards, with two fixes that matter
+on tablets:
 
-This module is for [Lovelace](https://www.home-assistant.io/lovelace) on [Home Assistant](https://www.home-assistant.io/)
+- **No giant PLAY glyph on Android.** The background video is never used as a
+  visible `<video>` element, so WebView's default media UI cannot appear.
+- **A poster instead of black.** The first frame of the video is rendered once,
+  stored in the browser, and shown immediately on every later start. The real
+  video fades in only after it is ready.
 
-Create animated backgrounds based on the state of one of your entities. Originally designed for changing with the weather, à la [VideoBackground-Card](https://github.com/Perdemot/Lovelace-Cards/tree/master/VideoBackground-Card), you can now choose any entity in home assistant and create an animated background for each of its states.
+Videos live on the Home Assistant host (`/config/www/animated-background`) and
+are served from `/local/...`. A weekly automation refreshes them, so the browser
+does not have to download them from the internet again.
 
-A big thanks to [Customer Header](https://github.com/maykar/custom-header) and [VideoBackground-Card](https://github.com/Perdemot/Lovelace-Cards/tree/master/VideoBackground-Card) for the inspiration.
+This repository is a maintained fork of
+[Villhellm/lovelace-animated-background](https://github.com/Villhellm/lovelace-animated-background).
+See [What changed](#what-changed-in-this-fork) below.
 
-Example:
-![Example](https://raw.githubusercontent.com/Villhellm/README_images/master/Animation.gif)
+---
 
-## Installation Method 1: Manual
+## What changed in this fork
 
-### Step 1
+The last upstream release (1.3.2) already had the canvas renderer and the
+poster idea, but used a single localStorage key: the poster of the first video
+that was ever seen. This fork fixes that and removes the remaining causes of the
+PLAY glyph:
 
-Install `animated-background` by copying `animated-background.js` from this repo to `<config directory>/www/animated-background.js` on your Home Assistant instance.
+1. **Poster is keyed by video URL.** Starting the dashboard with a different
+   state (or after the automation replaced a file) shows the matching poster
+   instead of a random old frame.
+2. **Posters are saved at start, not only in the middle of playback.** A frame
+   is captured as soon as the video loads; the old random mid-video sampling is
+   gone. The poster is stored with the URL and a `:selected` marker.
+3. **The stored poster is only used for the video that is actually requested.**
+   A mismatched poster no longer produces a stale frame, and the black floor is
+   used while the correct poster is being restored.
+4. **No `crossOrigin` on the poster loading.** Videos served from `/local` are
+   same-origin; requesting them as CORS in `no-cors` mode was pointless noise.
+5. **The native `<video>` element is 1x1, hidden, and has no controls.** On
+   Android WebView a visible video element gets the built-in PLAY overlay; this
+   keeps the element as a decoder only.
+6. **Cache management is local.** CacheStorage entries are pruned to
+   `max_entries` (default 32) and the poster map to 3 sharp entries, so the cache
+   cannot grow forever.
+7. **A version that says what it is.** `1.4.0`; see `CHANGELOG.md`.
 
-### Step 2
+Everything else - the state-based videos, `entity`, `state_url`, transitions,
+`video_cache`, `transparent_panel` - works as upstream documented it.
 
-Add the resource to your configuration. If you are in yaml mode follow [the lovelace docs](https://www.home-assistant.io/lovelace/dashboards-and-views/#resources). If you are using the UI to manage resources then go you `<your-ha-address>/config/lovelace/resources` and add the URL `/local/animated-background.js` as a javascript module. 
+## Requirements
 
-### Step 3
+- Home Assistant OS or Supervised (the installer needs `/config`).
+- The **Terminal & SSH** add-on for a one-command install (recommended), or
+  manual file copying.
+- Android tablets work; the PLAY fix was developed against the Lenovo TB125FU
+  WebView used in the living room.
+- Only one Animated Background script may be loaded. If HACS installed the
+  original integration/plugin, remove that resource or do not add this one.
 
-Add the custom element in the root of your `ui-lovelace.yaml` (or Lovelace raw configuration if not in yaml mode), not in a view or card.
-Ex:
+## Install (recommended)
+
+Open **Terminal & SSH** in Home Assistant and run:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-animated-background/main/install.sh)"
+```
+
+The installer asks for a long-lived access token so it can create the refresh
+automation. Create one in **Profile > Security > Long-lived access tokens**.
+It is used once and not stored by the installer.
+
+What it does:
+
+1. copies `update_videos.sh` and `sources.json` to
+   `/config/animated-background-haos/`;
+2. copies the frontend to
+   `/config/www/animated-background/animated-background.js`;
+3. adds `shell_command.animated_background_update_video` to
+   `configuration.yaml` (timestamped backup, `ha core check` afterwards);
+4. downloads the 23 example videos;
+5. creates/updates the weekly automation through the REST API.
+
+Useful options:
+
+| Option | Meaning |
+| --- | --- |
+| `--token TOKEN` | Long-lived token, non-interactive install |
+| `--url URL` | Home Assistant URL (default `http://homeassistant:8123`) |
+| `--no-js` | Skip the frontend copy (HACS users) |
+| `--no-videos` | Do not download videos now |
+| `--no-yaml` | Do not edit `configuration.yaml`; print the snippet |
+| `--no-rest` | Do not create the automation automatically |
+| `--skip-ha-check` | Skip `ha core check` after editing YAML |
+| `--dry-run` | Show what would happen, write nothing |
+| `-y` | Do not ask for confirmation |
+
+Example non-interactive install:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-animated-background/main/install.sh)" \
+  -s -- --token "$HA_TOKEN" --url http://192.168.1.10:8123 -y
+```
+
+The installer is idempotent: running it again does not duplicate the
+`shell_command` entry or redownload videos that are already current.
+
+## Manual installation
+
+If you prefer to copy files yourself:
+
+1. Put `dist/animated-background.js` in
+   `/config/www/animated-background/animated-background.js`.
+2. Add the resource **Settings > Dashboards > Resources**:
+   `/local/animated-background/animated-background.js` as a **JavaScript
+   module**.
+3. Add the shell command from
+   [`haos/configuration-snippet.yaml`](haos/configuration-snippet.yaml) to
+   `configuration.yaml` and reload **Developer Tools > Actions >
+   `shell_command.reload`**.
+4. Copy `haos/update_videos.sh` and `haos/sources.json` to
+   `/config/animated-background-haos/` and run
+   `sh /config/animated-background-haos/update_videos.sh all`.
+5. Import [`haos/automation.yaml`](haos/automation.yaml) in **Settings >
+   Automations > Import**, or paste it in the raw editor.
+6. Paste the `animated_background:` block from
+   [`haos/lovelace.yaml`](haos/lovelace.yaml) into your dashboard's raw
+   configuration (root level, not inside a view) and change `entity` to the
+   entity that selects the video.
+
+## Dashboard configuration
+
+The configuration lives under the top-level `animated_background:` key of the
+dashboard (raw configuration), not inside a view or a card. There is no
+integration or backend service:
+
 ```yaml
 animated_background:
-  default_url: "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-  included_users:
-    - Villhellm
-  # This entity is just an example, use whatever entity you would like
-  entity: "weather.home"
+  entity: weather.home
+  default_url: /local/animated-background/ypy8bw9fgw1zv2b4htp2.hd.mp4
+  transparent_panel: true
+  video_cache:
+    enabled: true
+    refresh_hours: 24
+    max_entries: 32
   state_url:
-    'sunny':
-      - "https://cdn.flixel.com/flixel/hlhff0h8md4ev0kju5be.hd.mp4"
-      - "https://cdn.flixel.com/flixel/zjqsoc6ecqhntpl5vacs.hd.mp4"
-      - "https://cdn.flixel.com/flixel/jvw1avupguhfbo11betq.hd.mp4"
-      - "https://cdn.flixel.com/flixel/8cmeusxf3pkanai43djs.hd.mp4"
-      - "https://cdn.flixel.com/flixel/guwb10mfddctfvwioaex.hd.mp4"
-
-    'partlycloudy':
-      - "https://cdn.flixel.com/flixel/13e0s6coh6ayapvdyqnv.hd.mp4"
-      - "https://cdn.flixel.com/flixel/aorl3skmssy7udwopk22.hd.mp4"
-      - "https://cdn.flixel.com/flixel/qed6wvf2igukiioykg3r.hd.mp4"
-      - "https://cdn.flixel.com/flixel/3rd72eezaj6d23ahlo7y.hd.mp4"
-      - "https://cdn.flixel.com/flixel/9m11gd43m6qn3y93ntzp.hd.mp4"
-      - "https://cdn.flixel.com/flixel/hrkw2m8eofib9sk7t1v2.hd.mp4"
-
-    'cloudy':
-      - "https://cdn.flixel.com/flixel/13e0s6coh6ayapvdyqnv.hd.mp4"
-      - "https://cdn.flixel.com/flixel/aorl3skmssy7udwopk22.hd.mp4"
-      - "https://cdn.flixel.com/flixel/qed6wvf2igukiioykg3r.hd.mp4"
-      - "https://cdn.flixel.com/flixel/3rd72eezaj6d23ahlo7y.hd.mp4"
-      - "https://cdn.flixel.com/flixel/9m11gd43m6qn3y93ntzp.hd.mp4"
-      - "https://cdn.flixel.com/flixel/hrkw2m8eofib9sk7t1v2.hd.mp4"
-
-    'mostlycloudy':
-      - "https://cdn.flixel.com/flixel/e95h5cqyvhnrk4ytqt4q.hd.mp4"
-      - "https://cdn.flixel.com/flixel/l2bjw34wnusyf5q2qq3p.hd.mp4"
-      - "https://cdn.flixel.com/flixel/rrgta099ulami3zb9fd2.hd.mp4"
-
-    'clear-night':
-      - "https://cdn.flixel.com/flixel/x9dr8caygivq5secll7i.hd.mp4"
-      - "https://cdn.flixel.com/flixel/v26zyfd6yf0r33s46vpe.hd.mp4"
-      - "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-      - "https://cdn.flixel.com/flixel/rosz2gi676xhkiw1ut6i.hd.mp4"
-
-    'fog':
-      - "https://cdn.flixel.com/flixel/vwqzlk4turo2449be9uf.hd.mp4"
-      - "https://cdn.flixel.com/flixel/5363uhabodwwrzgnq6vx.hd.mp4"
-
-    'rainy': "https://cdn.flixel.com/flixel/f0w23bd0enxur5ff0bxz.hd.mp4"
-
-title: Home
-views: ...
+    clear-night: /local/animated-background/<id>.hd.mp4
+    cloudy: /local/animated-background/<id>.hd.mp4
 ```
 
-## Installation Method 2: HACS
+`entity` selects a state; `state_url` maps states to files; `default_url` is
+used for unknown states. `transparent_panel: true` makes the dashboard cards
+transparent so the video is visible. The block also supports the upstream
+`included_users`, `views` and `groups` keys; see the upstream README for their
+YAML shape. This fork does not change their meaning.
 
-### Step 1
+## How the local videos work
 
-Make sure you have [HACS](https://github.com/custom-components/hacs) installed, find Animated Background in the plug section, and install.
+- Files are named `<video-id>.hd.mp4`, where `<video-id>` is the 20-character
+  id from `haos/sources.json`.
+- They are served at `/local/animated-background/<video-id>.hd.mp4`.
+- `update_videos.sh` downloads with `curl --fail --location`, refuses files
+  smaller than 32 bytes or without an `ftyp` box, writes to a `.part` file and
+  renames it only when the content is valid. A failed refresh keeps the
+  previous file, so a transient internet outage never leaves a broken
+  background.
+- The automation runs **every Sunday at 04:15** and checks all 23 ids. It uses
+  `If-Modified-Since`, so unchanged files return 304 and are not downloaded
+  again.
+- To add a video, add its id to `sources.json`, run
+  `sh /config/animated-background-haos/update_videos.sh <id>` and reference the
+  local URL in the card.
 
-### Step 2
+### Why files instead of `file:` or `media_source:`
 
-Add the resource to your configuration. If you are in yaml mode follow [the lovelace docs](https://www.home-assistant.io/lovelace/dashboards-and-views/#resources) and add the URL `/hacsfiles/lovelace-animated-background/animated-background.js` as a module. If you are using the UI to manage resources then click the button at the top of the Animated Background HACS page to automatically add it to your resources.
+The card accepts a URL. `/local` is served by Home Assistant itself, works in
+the tablet WebView without extra auth, and keeps the cache warm. A `file:`
+source would need a backend service, which is exactly the slow path this fork
+removes.
 
-### Step 3
+## Android tablet: first start and expectations
 
-Add the custom element in the root of your `ui-lovelace.yaml` (or Lovelace raw configuration if not in yaml mode), not in a view or card.
-Ex:
+The PLAY glyph comes from the native media element. This fork removes it, but
+the poster only exists after the first successful frame capture:
+
+1. Force-stop the **Home Assistant** app (not just close it).
+2. Open the dashboard and let one video play for a couple of seconds.
+3. Reload. The poster should appear immediately and the video should follow.
+4. If the poster is missing after clearing WebView storage, repeat step 2 once.
+
+The first frame is rendered at up to 1920 px into a JPEG (quality 0.92, or 0.86
+when the data URL exceeds 1M characters). Each poster costs roughly 80-200 kB of
+localStorage; the fork keeps 3 sharp posters and 32 cached videos, so the
+footprint stays bounded.
+
+## Automation
+
+The automation is a normal Home Assistant automation, so it is visible,
+editable and traceable:
+
 ```yaml
-animated_background:
-  default_url: "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-  included_users:
-    - Villhellm
-  # This entity is just an example, use whatever entity you would like
-  entity: "weather.home"
-  state_url:
-    'sunny':
-      - "https://cdn.flixel.com/flixel/hlhff0h8md4ev0kju5be.hd.mp4"
-      - "https://cdn.flixel.com/flixel/zjqsoc6ecqhntpl5vacs.hd.mp4"
-      - "https://cdn.flixel.com/flixel/jvw1avupguhfbo11betq.hd.mp4"
-      - "https://cdn.flixel.com/flixel/8cmeusxf3pkanai43djs.hd.mp4"
-      - "https://cdn.flixel.com/flixel/guwb10mfddctfvwioaex.hd.mp4"
-
-    'partlycloudy':
-      - "https://cdn.flixel.com/flixel/13e0s6coh6ayapvdyqnv.hd.mp4"
-      - "https://cdn.flixel.com/flixel/aorl3skmssy7udwopk22.hd.mp4"
-      - "https://cdn.flixel.com/flixel/qed6wvf2igukiioykg3r.hd.mp4"
-      - "https://cdn.flixel.com/flixel/3rd72eezaj6d23ahlo7y.hd.mp4"
-      - "https://cdn.flixel.com/flixel/9m11gd43m6qn3y93ntzp.hd.mp4"
-      - "https://cdn.flixel.com/flixel/hrkw2m8eofib9sk7t1v2.hd.mp4"
-
-    'cloudy':
-      - "https://cdn.flixel.com/flixel/13e0s6coh6ayapvdyqnv.hd.mp4"
-      - "https://cdn.flixel.com/flixel/aorl3skmssy7udwopk22.hd.mp4"
-      - "https://cdn.flixel.com/flixel/qed6wvf2igukiioykg3r.hd.mp4"
-      - "https://cdn.flixel.com/flixel/3rd72eezaj6d23ahlo7y.hd.mp4"
-      - "https://cdn.flixel.com/flixel/9m11gd43m6qn3y93ntzp.hd.mp4"
-      - "https://cdn.flixel.com/flixel/hrkw2m8eofib9sk7t1v2.hd.mp4"
-
-    'mostlycloudy':
-      - "https://cdn.flixel.com/flixel/e95h5cqyvhnrk4ytqt4q.hd.mp4"
-      - "https://cdn.flixel.com/flixel/l2bjw34wnusyf5q2qq3p.hd.mp4"
-      - "https://cdn.flixel.com/flixel/rrgta099ulami3zb9fd2.hd.mp4"
-
-    'clear-night':
-      - "https://cdn.flixel.com/flixel/x9dr8caygivq5secll7i.hd.mp4"
-      - "https://cdn.flixel.com/flixel/v26zyfd6yf0r33s46vpe.hd.mp4"
-      - "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-      - "https://cdn.flixel.com/flixel/rosz2gi676xhkiw1ut6i.hd.mp4"
-
-    'fog':
-      - "https://cdn.flixel.com/flixel/vwqzlk4turo2449be9uf.hd.mp4"
-      - "https://cdn.flixel.com/flixel/5363uhabodwwrzgnq6vx.hd.mp4"
-
-    'rainy': "https://cdn.flixel.com/flixel/f0w23bd0enxur5ff0bxz.hd.mp4"
-
-
-title: Home
-views: ...
+triggers:
+  - trigger: time
+    at: "04:15:00"
+conditions:
+  - condition: time
+    weekday: [sun]
+actions:
+  - repeat:
+      for_each: [<23 ids>]
+      sequence:
+        - action: shell_command.animated_background_update_video
+          data:
+            video_id: "{{ repeat.item }}"
+          response_variable: result
+        - if:
+            - condition: template
+              value_template: "{{ result.returncode != 0 }}"
+          then:
+            - action: system_log.write
+              ...
 ```
 
-# Configuration
+Failures are logged to **Settings > System > Logs** (logger
+`animated_background.download`) and never replace a working file.
 
-Configuration for Animated Background goes into the root of your Lovelace config.
+## Troubleshooting
 
-## Animated Background Configuration Options
+| Symptom | Cause / fix |
+| --- | --- |
+| PLAY still appears | Two scripts are loaded (HACS + this one), or the app was not force-stopped. Check the Resources page. |
+| Black screen on start | No poster has been captured yet; open the dashboard once and let a video play. |
+| 404 for `/local/animated-background/...` | The videos were not downloaded, or `/config/www` is not `/local`. Run the downloader and check `http://<ha>:8123/local/animated-background/<id>.hd.mp4`. |
+| Videos do not refresh | Check the automation trace and the Logs entry `animated_background.download`. Run the shell command manually in Developer Tools. |
+| `shell_command` service not found | Reload `shell_command` or restart Home Assistant. |
+| Cache grows | `video_cache.max_entries` defaults to 32; lower it if the tablet is short on storage. |
 
-| Name | Type | Requirement | Description
-| ---- | ---- | ------- | -----------
-| default_url | string or list(string) | **Optional** | If no matching state is found, this is the fallback video url. You can either define a single url or an array. If an array is defined then a random video will be selected from that array.
-| enabled | bool | **Optional** | Set to false to disable Animated Background
-| display_user_agent | bool | **Optional** | If set to true you will get an alert with your current user agent. This will help determine your device to use in `excluded_devices` or `included_devices`
-| debug | bool | **Optional** | Get more detailed log messages
-| views | list ([views](#view-configuration)) | **Optional** | Allows you to set custom configurations per view
-| groups | list ([group](#group-configuration)) | **Optional** | Allows you to set custom configurations that can be referenced in lovelace view configurations
-| entity | string | **Optional** | Entity to check for state changes
-| state_url | map | **Optional** | Map of states and video or image urls. Any mp4, webm, or image link will work, even relative `/local/` links. Using locally stored videos will greatly improve loading times. It is recommended to 'cinemagraphs', these videos are only a few seconds long and are meant to loop . Set to 'none' to disable background for the defined state (see example). You can either define a single url or an array. If an array is defined then a random video will be selected from that array. Required if `entity` is defined.
-| included_users | list (string) | **Optional** | List of users that will display animated background. If this option is set any users not included in this list will be excluded.
-| included_devices | list (string) | **Optional** | List of devices that will display animated background. If this option is set any devices not included in this list will be excluded. Ex:  iphone, ipad, windows, macintosh, android
-| excluded_users | list (string) | **Optional** | Users to be excluded
-| excluded_devices | list (string) | **Optional** | Devices to be excluded Ex:  iphone, ipad, windows, macintosh, android
+## Files
 
-While all entries are optional, it is recommended to at least set `default_url` or `entity` with `state_url`. Without one of those set you would never know this plugin was installed. 
-
-## View Configuration
-
-| Name | Type | Requirement | Description
-| ---- | ---- | ------- | -----------
-| path | string | **Required** | The path to the Lovelace view you want to configure. Whatever comes after `/lovelace/` in your view's url. Even if you are using a different dashboard than `/lovelace/`, you still just use the last part of the url.
-| config | [config](#stored-config) | **Required** | See [stored config](#stored-config) for requirements and options
-
-Ex:
-```yaml
-animated_background:
-  default_url: "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-  included_users:
-    - Villhellm
-  # This entity is just an example, use whatever entity you would like
-  entity: "weather.home"
-  state_url:
-    'sunny':
-      - "https://cdn.flixel.com/flixel/hlhff0h8md4ev0kju5be.hd.mp4"
-      - "https://cdn.flixel.com/flixel/zjqsoc6ecqhntpl5vacs.hd.mp4"
-      - "https://cdn.flixel.com/flixel/jvw1avupguhfbo11betq.hd.mp4"
-      - "https://cdn.flixel.com/flixel/8cmeusxf3pkanai43djs.hd.mp4"
-      - "https://cdn.flixel.com/flixel/guwb10mfddctfvwioaex.hd.mp4"
-
-    'partlycloudy':
-      - "https://cdn.flixel.com/flixel/13e0s6coh6ayapvdyqnv.hd.mp4"
-      - "https://cdn.flixel.com/flixel/aorl3skmssy7udwopk22.hd.mp4"
-      - "https://cdn.flixel.com/flixel/qed6wvf2igukiioykg3r.hd.mp4"
-      - "https://cdn.flixel.com/flixel/3rd72eezaj6d23ahlo7y.hd.mp4"
-      - "https://cdn.flixel.com/flixel/9m11gd43m6qn3y93ntzp.hd.mp4"
-      - "https://cdn.flixel.com/flixel/hrkw2m8eofib9sk7t1v2.hd.mp4"
-
-    'cloudy':
-      - "https://cdn.flixel.com/flixel/13e0s6coh6ayapvdyqnv.hd.mp4"
-      - "https://cdn.flixel.com/flixel/aorl3skmssy7udwopk22.hd.mp4"
-      - "https://cdn.flixel.com/flixel/qed6wvf2igukiioykg3r.hd.mp4"
-      - "https://cdn.flixel.com/flixel/3rd72eezaj6d23ahlo7y.hd.mp4"
-      - "https://cdn.flixel.com/flixel/9m11gd43m6qn3y93ntzp.hd.mp4"
-      - "https://cdn.flixel.com/flixel/hrkw2m8eofib9sk7t1v2.hd.mp4"
-
-    'mostlycloudy':
-      - "https://cdn.flixel.com/flixel/e95h5cqyvhnrk4ytqt4q.hd.mp4"
-      - "https://cdn.flixel.com/flixel/l2bjw34wnusyf5q2qq3p.hd.mp4"
-      - "https://cdn.flixel.com/flixel/rrgta099ulami3zb9fd2.hd.mp4"
-
-    'clear-night':
-      - "https://cdn.flixel.com/flixel/x9dr8caygivq5secll7i.hd.mp4"
-      - "https://cdn.flixel.com/flixel/v26zyfd6yf0r33s46vpe.hd.mp4"
-      - "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-      - "https://cdn.flixel.com/flixel/rosz2gi676xhkiw1ut6i.hd.mp4"
-
-    'fog':
-      - "https://cdn.flixel.com/flixel/vwqzlk4turo2449be9uf.hd.mp4"
-      - "https://cdn.flixel.com/flixel/5363uhabodwwrzgnq6vx.hd.mp4"
-
-    'rainy': "https://cdn.flixel.com/flixel/f0w23bd0enxur5ff0bxz.hd.mp4"
-  views:
-    - path: gaming
-      config:
-        default_url: "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-        entity: "light.game_room"
-        state_url:
-          'on':  "https://cdn.flixel.com/flixel/8cmeusxf3pkanai43djs.hd.mp4"
-          'off': "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-title: Home
-views: ...
+```
+dist/animated-background.js          the frontend (Lovelace resource)
+haos/install.sh                      installer used by install.sh
+haos/update_videos.sh                local video downloader
+haos/sources.json                    default id, state groups, 23 ids
+haos/lovelace.yaml                   example card configuration
+haos/automation.yaml                 weekly refresh automation
+haos/configuration-snippet.yaml      shell_command entry
+haos/tests/                          installer tests
+tests/                               frontend tests (node --test)
+install.sh                           one-line downloader
 ```
 
-## Group Configuration
+## Development
 
-| Name | Type | Requirement | Description
-| ---- | ---- | ------- | -----------
-| name | string | **Required** | The name you would like to use to define your group.
-| config | [config](#stored-config) | **Required** | See [stored config](#stored-config) for requirements and options
-
-Groups can be used to easily reuse Animated Background configurations. After defining your `groups:` block with at least one entry, you can add a single line to any of your views to use this configuration. 
-
-Ex:
-```yaml
-animated_background:
-  default_url: "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-  groups:
-    - name: weather
-      config:
-        entity: "weather.home"
-        state_url:
-          'sunny':
-            - "https://cdn.flixel.com/flixel/hlhff0h8md4ev0kju5be.hd.mp4"
-            - "https://cdn.flixel.com/flixel/zjqsoc6ecqhntpl5vacs.hd.mp4"
-            - "https://cdn.flixel.com/flixel/jvw1avupguhfbo11betq.hd.mp4"
-            - "https://cdn.flixel.com/flixel/8cmeusxf3pkanai43djs.hd.mp4"
-            - "https://cdn.flixel.com/flixel/guwb10mfddctfvwioaex.hd.mp4"
-
-          'partlycloudy':
-            - "https://cdn.flixel.com/flixel/13e0s6coh6ayapvdyqnv.hd.mp4"
-            - "https://cdn.flixel.com/flixel/aorl3skmssy7udwopk22.hd.mp4"
-            - "https://cdn.flixel.com/flixel/qed6wvf2igukiioykg3r.hd.mp4"
-            - "https://cdn.flixel.com/flixel/3rd72eezaj6d23ahlo7y.hd.mp4"
-            - "https://cdn.flixel.com/flixel/9m11gd43m6qn3y93ntzp.hd.mp4"
-            - "https://cdn.flixel.com/flixel/hrkw2m8eofib9sk7t1v2.hd.mp4"
-
-          'cloudy':
-            - "https://cdn.flixel.com/flixel/13e0s6coh6ayapvdyqnv.hd.mp4"
-            - "https://cdn.flixel.com/flixel/aorl3skmssy7udwopk22.hd.mp4"
-            - "https://cdn.flixel.com/flixel/qed6wvf2igukiioykg3r.hd.mp4"
-            - "https://cdn.flixel.com/flixel/3rd72eezaj6d23ahlo7y.hd.mp4"
-            - "https://cdn.flixel.com/flixel/9m11gd43m6qn3y93ntzp.hd.mp4"
-            - "https://cdn.flixel.com/flixel/hrkw2m8eofib9sk7t1v2.hd.mp4"
-
-          'mostlycloudy':
-            - "https://cdn.flixel.com/flixel/e95h5cqyvhnrk4ytqt4q.hd.mp4"
-            - "https://cdn.flixel.com/flixel/l2bjw34wnusyf5q2qq3p.hd.mp4"
-            - "https://cdn.flixel.com/flixel/rrgta099ulami3zb9fd2.hd.mp4"
-
-          'clear-night':
-            - "https://cdn.flixel.com/flixel/x9dr8caygivq5secll7i.hd.mp4"
-            - "https://cdn.flixel.com/flixel/v26zyfd6yf0r33s46vpe.hd.mp4"
-            - "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-            - "https://cdn.flixel.com/flixel/rosz2gi676xhkiw1ut6i.hd.mp4"
-
-          'fog':
-            - "https://cdn.flixel.com/flixel/vwqzlk4turo2449be9uf.hd.mp4"
-            - "https://cdn.flixel.com/flixel/5363uhabodwwrzgnq6vx.hd.mp4"
-
-          'rainy': "https://cdn.flixel.com/flixel/f0w23bd0enxur5ff0bxz.hd.mp4"
-views:
-  - path: home
-    title: Home
-    cards:
-      - entity: weather.home
-        type: weather-forecast
-  - path: display
-    title: Display
-    animated_background: weather #this is the line to add to your view to use the "weather" group configuration.
-    #Set to 'none' if you would like to disable the background for this view
-    cards:
-      - entity: weather.home
-        type: weather-forecast
+```bash
+node --test tests/animated-background.test.cjs
+python3 -m unittest discover -s haos/tests -v
+node --check dist/animated-background.js
+bash -n haos/install.sh install.sh
+shellcheck haos/install.sh install.sh haos/update_videos.sh
 ```
 
-## Stored Config
+The frontend is a single ES module with no build step; `dist/` is the source
+that is served. Keep it that way - a build pipeline would make the one-line
+install and HACS distribution harder.
 
-| Name | Type | Requirement | Description
-| ---- | ---- | ------- | -----------
-| default_url | string or list(string) | **Optional** | If no matching state is found, this is the fallback video url. You can either define a single url or an array. If an array is defined then a random video will be selected from that array.
-| enabled | bool | **Optional** | Set to false to disable Animated Background
-| entity | string | **Optional** | Entity to check for state changes
-| state_url | map | **Optional** | Map of states and video or image urls. Any mp4, webm, or image will work, even relative `/local/` links. Using locally stored videos will greatly improve loading times. It is recommended to 'cinemagraphs', these videos are only a few seconds long and are meant to loop . Set to 'none' to disable background for the defined state (see example). You can either define a single url or an array. If an array is defined then a random video will be selected from that array. Required if `entity` is defined.
-| included_users | list (string) | **Optional** | List of users that will display animated background. If this option is set any users not included in this list will be excluded.
-| included_devices | list (string) | **Optional** | List of devices that will display animated background. If this option is set any devices not included in this list will be excluded. Ex:  iphone, ipad, windows, macintosh, android
-| excluded_users | list (string) | **Optional** | Users to be excluded
-| excluded_devices | list (string) | **Optional** | Devices to be excluded Ex:  iphone, ipad, windows, macintosh, android
-| background | string | **Optional** | CSS option for the background overlay. Default is 'transparent'
+## Credits and licence
 
-## Example if you want a different background for night and day when a switch changes (or any combination of entities)
-A few people have asked about tying this to multiple entities. The good news is this is already possible with the use of a template sensor. Here is an example of a template sensor that would allow a different background for night/day when a bedroom switch changes.
-
-configuration.yaml
-```yaml
-sensor:
-  - platform: template
-    sensors:
-      sun_bedroom:
-        friendly_name: "Sun and Bedroom"
-        value_template: "{{states('sun.sun') + '-' + states('switch.bedroom')}}"
-        #this will return a state like 'above_horizon-on'
-```
-
-`sun.sun` has two states, `above_horizon` and `below_horizon` AKA day and night.
-So now if you use `sensor.sun_bedroom` instead of just `switch.bedroom`, the beginning of the state will give you the binary state of the sun's position.
-Here is an example of an Animated Background configuration that will use this sensor to give a different background based on the switch *and* whether it is day or night.
-
-ui-lovelace.yaml (or raw configuration)
-```yaml
-animated_background:
-  default_url: "https://cdn.flixel.com/flixel/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-  entity: "sensor.sun_bedroom"
-  state_url:
-    'above_horizon-on': "https://cdn.flixel.com/flixel/hlhff0h8md4ev0kju5be.hd.mp4"
-
-    'below_horizon-on': "https://cdn.flixel.com/flixel/9m11gd43m6qn3y93ntzp.hd.mp4"
-
-    'above_horizon-off': "https://cdn.flixel.com/flixel/zjqsoc6ecqhntpl5vacs.hd.mp4"
-
-    'below_horizon-off': "https://cdn.flixel.com/flixel/hrkw2m8eofib9sk7t1v2.hd.mp4"
-    
-```
-
-# Warning to mobile users
-While I've done my best to perfect the device/user exceptions, I am not perfect. If you are using a mobile device and using an exception to prevent Animated Background from loading, please keep an eye on the Home Assistant app data use. If you notice unusually high usage after installing the plugin open an issue immediately and I will do my best to fix it. With the way themes function after Home Assistant .108 it is possible that the background video is being loaded behind the theme background (though I am pretty sure I've caught and destroyed all the bugs in that area).
-
-If you plan on *using* Animated Background on a mobile device, be aware that this will most likely use a lot of mobile data.
-
-[Troubleshooting](https://github.com/thomasloven/hass-config/wiki/Lovelace-Plugins)
+- Upstream: [Villhellm/lovelace-animated-background](https://github.com/Villhellm/lovelace-animated-background).
+- The upstream repository does not ship a licence file. The fork keeps the
+  original credits and publishes the modified code with the author's work
+  acknowledged; if you are the upstream author and want this changed, open an
+  issue. See [`NOTICE.md`](NOTICE.md).
+- The example videos are hosted on the flixel CDN and are not
+  part of this repository; the installer downloads them at runtime.

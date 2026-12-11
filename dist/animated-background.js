@@ -1,27 +1,134 @@
-//const
+
 const Debug_Prefix = "Animated Background DEBUG: ";
 const Log_Prefix = "Animated Background: "
 
 //globals
 var Root;
-var Panel_Holder;
 var Hui;
+var Header;
 var Lovelace;
 var Animated_Config;
-var View_Layout;
 var Haobj = null;
 var View;
+var Panel_Holder;
 var Debug_Mode = false;
 var Loaded = false;
 var View_Loaded = false;
 var Meme_Remover = null;
 var Meme_Count = 0;
+var Refresh_Timer = null;
+var Opacity = 99;
+var Restart_Timer = null;
+var Media_Generation = 0;
+var Active_Media = null;
+var Active_Object_URL = null;
+var Active_Canvas = null;
+var Active_Frame = null;
+var Active_Poster_Cleanup = null;
+var Styled_Roots = new Set();
+const Animated_Background_Version = "1.4.0";
+const Video_Cache_Name = "animated-background-v1";
+const Poster_Cache_Name = "animated-background-posters-v1";
+const Video_Downloads = new Map();
+const Video_Retry_After = new Map();
+function startupPosterKey() {
+  return "animated-background-startup-v1:" + (window.location ? window.location.pathname : "/");
+}
+var Startup_Poster_Url = null;
+try { Startup_Poster_Url = window.localStorage.getItem(startupPosterKey() + ":selected"); } catch (error) {}
+var Startup_Poster = readStartupPoster(Startup_Poster_Url);
+
+function readStartupPoster(wantedUrl) {
+  try {
+    var entries = JSON.parse(window.localStorage.getItem(startupPosterKey()) || "[]");
+    if (!Array.isArray(entries)) return null;
+    entries = entries.filter(function(entry) {
+      return entry && typeof entry.data === "string" && entry.data.length <= 1000000 &&
+        /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(entry.data);
+    });
+    if (entries.some(function(entry) { return entry.quality === 2; })) {
+      entries = entries.filter(function(entry) { return entry.quality === 2; });
+    }
+    var match = entries.find(function(entry) { return entry.url === wantedUrl; });
+    return match ? match.data : null;
+  } catch (error) { return null; }
+}
+
+function startupBackground() {
+  return "#000 " + (Startup_Poster ? 'url("' + Startup_Poster + '")' : "none") +
+    " center / cover no-repeat fixed";
+}
+
+function makePosterCanvas(source) {
+  var width = source.videoWidth || source.naturalWidth || source.width;
+  var height = source.videoHeight || source.naturalHeight || source.height;
+  if (!width || !height) throw new Error("No decoded image for poster");
+  var thumbnail = document.createElement("canvas");
+  var scale = Math.min(1, 1920 / Math.max(width, height));
+  thumbnail.width = Math.max(1, Math.round(width * scale));
+  thumbnail.height = Math.max(1, Math.round(height * scale));
+  thumbnail.getContext("2d").drawImage(source, 0, 0, thumbnail.width, thumbnail.height);
+  return thumbnail;
+}
+
+function saveStartupPoster(source, url, config) {
+  if (cacheOptions(config).enabled === false) return;
+  try {
+    // Capture the original video, not the reduced 1280px playback canvas.
+    var thumbnail = makePosterCanvas(source);
+    var data = thumbnail.toDataURL("image/jpeg", 0.92);
+    if (data.length > 1000000) data = thumbnail.toDataURL("image/jpeg", 0.86);
+    if (data.length > 1000000) return;
+    var entries = JSON.parse(window.localStorage.getItem(startupPosterKey()) || "[]");
+    if (!Array.isArray(entries)) entries = [];
+    // Remove old low-resolution previews on the first successful new capture.
+    entries = entries.filter(function(entry) {
+      return entry && entry.quality === 2 && entry.url !== url && typeof entry.data === "string";
+    }).slice(-2);
+    entries.push({ url: url, data: data, quality: 2, width: thumbnail.width, height: thumbnail.height });
+    while (entries.length > 1 && entries.reduce(function(total, entry) { return total + entry.data.length; }, 0) > 1600000) {
+      entries.shift();
+    }
+    // Storage quotas vary: keep fewer sharp pictures rather than shrinking them.
+    while (entries.length) {
+      try {
+        window.localStorage.setItem(startupPosterKey(), JSON.stringify(entries));
+        window.localStorage.setItem(startupPosterKey() + ":selected", url);
+        Startup_Poster_Url = url;
+        Startup_Poster = data;
+        break;
+      } catch (error) {
+        if (entries.length === 1) throw error;
+        entries.shift();
+      }
+    }
+  } catch (error) {
+    DEBUG_MESSAGE("Cannot save startup image (storage unavailable or cross-origin video)", error);
+  }
+}
+
+// Paint the document floor as soon as this resource executes, before hass arrives.
+// The browser/HA startup screen BEFORE this script executes is controlled by HA's theme.
+function setPageBlack(active) {
+  var style = document.getElementById("animated-bg-page-style");
+  if (active && !style) {
+    style = document.createElement("style");
+    style.id = "animated-bg-page-style";
+    style.textContent = "html, body, home-assistant { background: " + startupBackground() + " !important; }";
+    (document.head || document.documentElement).appendChild(style);
+  } else if (!active && style) {
+    style.remove();
+  }
+}
+
+setPageBlack(true);
 
 //state tracking variables
 let Previous_State;
 let Previous_Entity;
 let Previous_Url;
 let Previous_Config;
+let Previous_Last_Updated;
 
 function STATUS_MESSAGE(message, force) {
   if (!Debug_Mode) {
@@ -52,11 +159,17 @@ function randomIntFromInterval(min, max) { // min and max included
 
 //reset all DOM variables
 function getVars() {
+  View = null;
+  Lovelace = null;
+  Animated_Config = null;
+  Panel_Holder = null;
   Root = document.querySelector("home-assistant");
+  Header = Root;
   Root = Root && Root.shadowRoot;
   Root = Root && Root.querySelector("home-assistant-main");
   Root = Root && Root.shadowRoot;
-  Root = Root && Root.querySelector("app-drawer-layout partial-panel-resolver");
+  Root = Root && Root.querySelector("app-drawer-layout partial-panel-resolver, ha-drawer partial-panel-resolver");
+
   Root = (Root && Root.shadowRoot) || Root;
   Root = Root && Root.querySelector("ha-panel-lovelace");
   if (Root) {
@@ -65,12 +178,12 @@ function getVars() {
   Root = Root && Root.shadowRoot;
   Root = Root && Root.querySelector("hui-root");
   Hui = Root;
+
   if (Root) {
     Lovelace = Root.lovelace;
     if (Lovelace) {
       Animated_Config = Lovelace.config.animated_background;
     }
-    View_Layout = Root.shadowRoot.getElementById("layout");
     View = Root.shadowRoot.getElementById("view");
   }
 }
@@ -84,6 +197,7 @@ var View_Observer = new MutationObserver(function (mutations) {
       }
       View_Loaded = false;
       clearMemes();
+      clearRefreshTimer();
       renderBackgroundHTML();
     }
   });
@@ -147,10 +261,12 @@ function currentConfig() {
   if (current_view_path == undefined) {
     return return_config;
   }
+
   if (Animated_Config) {
     if (Animated_Config.entity || Animated_Config.default_url) {
       return_config = Animated_Config;
     }
+
 
     if (Animated_Config.views) {
       Animated_Config.views.forEach(view => {
@@ -190,7 +306,7 @@ function currentConfig() {
     if (return_config) {
       if (return_config.entity) {
         var current_state = getEntityState(return_config.entity);
-        var current_url = return_config.state_url[current_state];
+        var current_url = return_config.state_url && return_config.state_url[current_state];
         if (current_url) {
           if (current_url == "none") {
             return_config = { enabled: false, reason: "current state('" + current_state + "') state_url is set to 'none'", entity: return_config.entity, default_url: return_config.default_url, state_url: return_config.state_url };
@@ -322,6 +438,7 @@ function enabled() {
   return temp_enabled;
 }
 
+
 //returns selected entity's current state if it is available
 function getEntityState(entity) {
   var return_state = null;
@@ -336,7 +453,12 @@ function getEntityState(entity) {
 
 //main render function
 function renderBackgroundHTML() {
+  Opacity = 99;
   var current_config = currentConfig();
+  var resolved_opacity = current_config && current_config.opacity !== undefined ? current_config.opacity : (Animated_Config ? Animated_Config.opacity : 99);
+  if (parseInt(resolved_opacity) > 0) {
+    Opacity = resolved_opacity;
+  }
   var state_url = "";
   var temp_enabled = true;
   //rerender background if entity has changed (to avoid no background refresh if the new entity happens to have the same state)
@@ -367,6 +489,9 @@ function renderBackgroundHTML() {
             }
           }
           Previous_State = current_state;
+          if (Haobj && Haobj.states[current_config.entity]) {
+            Previous_Last_Updated = Haobj.states[current_config.entity].last_updated;
+          }
         }
       }
       else {
@@ -416,175 +541,559 @@ function renderBackgroundHTML() {
     temp_enabled = enabled();
   }
 
-  processDefaultBackground(temp_enabled);
-
   if (!temp_enabled || !current_config) {
+    processDefaultBackground(false);
+    cleanupDOM();
+    clearRefreshTimer();
     return;
   }
 
   Previous_Config = current_config;
 
-  var html_to_render;
-  if (state_url != "" && Hui) {
-    var bg = Hui.shadowRoot.getElementById("background-iframe");
-    var video_type = urlIsVideo(state_url);
-    var doc_body;
-    if (video_type) {
-      doc_body = `<video id='cinemagraph' autoplay='' loop='' preload='' playsinline='' muted='' poster=''><source src='${state_url}' type='video/${video_type}'></video>`
-    }
-    else {
-      doc_body = `<img src='${state_url}'>`
-    }
-    var source_doc = `
-    <html>
-    <head>
-      <style type='text/css'>
-        body {
-          min-height: 100vh;
-          min-width: 100vw;
-          max-height: 100%;
-          max-width: 100%;
-          overflow: hidden;
-          margin: 0;
-          position: relative;
-        }
-    
-        video {
-          min-width: 100%;
-          min-height: 100%;
-          width: auto;
-          height: auto;
-          position: absolute;
-          top: 50%;
-          left: 50%;
-          transform: translate(-50%, -50%);
-        }
+  if (current_config.refresh_interval && !Refresh_Timer) {
+    Refresh_Timer = setInterval(function() {
+      Previous_State = null;
+      Previous_Url = null;
+      renderBackgroundHTML();
+    }, current_config.refresh_interval * 60 * 1000);
+  } else if (!current_config.refresh_interval) {
+    clearRefreshTimer();
+  }
 
-        img {
-          min-width: 100%;
-          min-height: 100%;
-          width: auto;
-          height: auto;
-          position: absolute;
-          top: 50%;
-          left: 50%;
-          transform: translate(-50%, -50%);
-        }
-      </style>
-    </head>  
-    <body id='source-body'>
-    ${doc_body}
-    </body>
-    </html>`;
-    if (!bg) {
-      if (!current_config.entity) {
-        STATUS_MESSAGE("Applying default background", true);
-      }
+  if (Hui) {
+    var wrap = Hui.shadowRoot.getElementById("background-video");
+    if (!wrap) {
       var style = document.createElement("style");
-      style.innerHTML = `
-      .bg-video{
-          min-width: 100vw; 
-          min-height: 100vh;
-          
-      }
-      .bg-wrap{
-          position: fixed;
-          right: 0;
-          top: 0;
-          min-width: 100vw; 
-          min-height: 100vh;
-          z-index: -10;
-      }`;
-      var div = document.createElement("div");
-      div.id = "background-video";
-      div.className = "bg-wrap"
-      div.innerHTML = `
-     <iframe id="background-iframe" class="bg-video" frameborder="0" srcdoc="${source_doc}"/> 
-    `;
-      Root.shadowRoot.appendChild(style);
-      Root.shadowRoot.appendChild(div)
-      Previous_Url = state_url;
-    }
-    else {
-      if (current_config.entity || (Previous_Url != state_url)) {
-        if (!current_config.entity) {
-          STATUS_MESSAGE("Applying default background", true);
-          Previous_Entity = null;
-          Previous_State = null;
+      style.id = "animated-bg-style";
+      style.textContent = `
+        :host {
+          isolation: isolate;
+          background: ${startupBackground()} !important;
+          --lovelace-background: transparent !important;
         }
-        bg.srcdoc = source_doc;
-        Previous_Url = state_url;
+        #view, hui-view-background { background: transparent !important; }
+        #background-video {
+          position: fixed; inset: 0; width: 100vw; height: 100vh;
+          background: #000; z-index: -1; pointer-events: none;
+          overflow: hidden;
+        }
+        #background-video canvas, #background-video img {
+          position: absolute; inset: 0; width: 100%; height: 100%;
+          object-fit: cover; background: #000; visibility: hidden;
+          pointer-events: none;
+        }
+        #background-video video {
+          position: absolute !important; left: 0 !important; top: 0 !important;
+          width: 1px !important; height: 1px !important;
+          visibility: hidden !important; opacity: 0 !important;
+          pointer-events: none !important;
+        }
+        #background-video video::-webkit-media-controls,
+        #background-video video::-webkit-media-controls-start-playback-button {
+          display: none !important; -webkit-appearance: none;
+        }
+      `;
+      if (Opacity < 99) {
+        style.textContent += `
+          hui-masonry-view, hui-sections-view, hui-panel-view {
+            opacity: ${Number(Opacity) / 100};
+          }`;
       }
+      wrap = document.createElement("div");
+      wrap.id = "background-video";
+      wrap.dataset.version = Animated_Background_Version;
+      wrap.style.background = startupBackground();
+      wrap.setAttribute("aria-hidden", "true");
+      Hui.shadowRoot.appendChild(style);
+      Hui.shadowRoot.appendChild(wrap);
+      Styled_Roots.add(Hui.shadowRoot);
     }
+    setPageBlack(true);
+    // Reuse the selected URL when HA recreates the view without a state change.
+    var selected_url = state_url || Previous_Url;
+    if (selected_url && (!Active_Media || selected_url !== Previous_Url)) {
+      Previous_Url = selected_url;
+      setBackgroundMedia(wrap, selected_url, current_config);
+    }
+  }
+
+  // Clear theme backgrounds in the same task as mounting the black floor.
+  processDefaultBackground(true);
+
+  // transparent for top Panel - evaluated on every render
+  // Fall back to root Animated_Config for top-level settings not present in group/view configs
+  var transparent_panel = current_config.transparent_panel !== undefined ? current_config.transparent_panel : (Animated_Config ? Animated_Config.transparent_panel : false);
+  if (transparent_panel) {
+    if (!Hui.shadowRoot.getElementById('animated-bg-panel-style')) {
+      var ha_style = document.createElement('style');
+      ha_style.id = 'animated-bg-panel-style';
+      ha_style.innerHTML = `
+        .header {
+          background-color: transparent !important;
+        }
+        .toolbar {
+          background-color: transparent !important;
+        }`;
+      Hui.shadowRoot.appendChild(ha_style);
+    }
+  }
+  else {
+    var panelStyle = Hui.shadowRoot.getElementById('animated-bg-panel-style');
+    if (panelStyle) panelStyle.remove();
   }
 }
 
+function cacheOptions(config) {
+  var root = Animated_Config && Animated_Config.video_cache;
+  var local = config && config.video_cache;
+  return Object.assign({ enabled: true, refresh_hours: 24, max_entries: 32 }, root, local);
+}
+
+// Persistent, per-browser cache. Expired videos remain usable while refreshed.
+async function downloadVideo(cache, url, options) {
+  if (Video_Downloads.has(url)) return Video_Downloads.get(url);
+  if ((Video_Retry_After.get(url) || 0) > Date.now()) return null;
+  var task = (async function() {
+    var controller = new AbortController();
+    var timeout = setTimeout(function() { controller.abort(); }, 20000);
+    try {
+      var response = await fetch(url, {
+        mode: "cors", credentials: "same-origin", cache: "no-cache",
+        signal: controller.signal
+      });
+      if (!response.ok || response.status === 206 || response.type === "opaque") {
+        throw new Error("Video download failed: " + response.status);
+      }
+      var blob = await response.blob();
+      if (!blob.size || (blob.type && !/^(video\/|application\/octet-stream)/i.test(blob.type))) {
+        throw new Error("Response is not a video");
+      }
+      // A storage failure should not prevent playing the downloaded video.
+      try {
+        await cache.put(url, new Response(blob, { headers: {
+          "Content-Type": blob.type || "application/octet-stream",
+          "X-Animated-Cached-At": String(Date.now())
+        }}));
+        var keys = await cache.keys();
+        var limit = Math.max(1, Math.floor(Number(options.max_entries) || 8));
+        var excess = keys.length - limit;
+        for (var key of keys) {
+          if (excess <= 0) break;
+          if (key.url !== url) { await cache.delete(key); excess--; }
+        }
+      } catch (error) {
+        DEBUG_MESSAGE("Cannot persist video cache", error);
+      }
+      Video_Retry_After.delete(url);
+      return blob;
+    } catch (error) {
+      // Avoid repeatedly fetching a CORS-blocked or unavailable source.
+      Video_Retry_After.set(url, Date.now() + 5 * 60 * 1000);
+      DEBUG_MESSAGE("Video cache unavailable; retaining cached video or using source URL", error);
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
+  })();
+  Video_Downloads.set(url, task);
+  try { return await task; }
+  finally { Video_Downloads.delete(url); }
+}
+
+async function cachedVideo(url, config) {
+  var options = cacheOptions(config);
+  if (options.enabled === false || !window.isSecureContext || !window.caches) return null;
+  try {
+    var absolute = new URL(url, document.baseURI);
+    if (!/^https?:$/.test(absolute.protocol)) return null;
+    absolute.hash = "";
+    var cache = await caches.open(Video_Cache_Name);
+    var response = await cache.match(absolute.href);
+    if (response) {
+      var blob = await response.blob();
+      if (blob.size) {
+        var age = Date.now() - Number(response.headers.get("X-Animated-Cached-At") || 0);
+        var hours = Number(options.refresh_hours);
+        if (!Number.isFinite(hours) || hours <= 0) hours = 24;
+        if (age >= hours * 3600000) {
+          // The next selection/reload uses the updated copy, without interrupting playback.
+          void downloadVideo(cache, absolute.href, options);
+        }
+        return blob;
+      }
+    }
+    return await downloadVideo(cache, absolute.href, options);
+  } catch (error) {
+    DEBUG_MESSAGE("Cannot read video cache; using source URL", error);
+    return null;
+  }
+}
+
+function posterCacheEnabled(config) {
+  return cacheOptions(config).enabled !== false && window.isSecureContext && !!window.caches;
+}
+
+async function storePoster(blob, url, config) {
+  if (!blob || !blob.size || !posterCacheEnabled(config)) return;
+  try {
+    var key = new URL(url, document.baseURI);
+    if (!/^https?:$/.test(key.protocol)) return;
+    key.hash = "";
+    var cache = await caches.open(Poster_Cache_Name);
+    await cache.put(key.href, new Response(blob, { headers: { "Content-Type": blob.type } }));
+    var keys = await cache.keys();
+    var limit = Math.max(1, Math.floor(Number(cacheOptions(config).max_entries) || 8));
+    var excess = keys.length - limit;
+    for (var entry of keys) {
+      if (excess <= 0) break;
+      if (entry.url !== key.href) { await cache.delete(entry); excess--; }
+    }
+  } catch (error) {
+    DEBUG_MESSAGE("Cannot save loading frame", error);
+  }
+}
+
+function saveCanvasPoster(canvas, url, config, originalVideo) {
+  var source = originalVideo || canvas;
+  saveStartupPoster(source, url, config);
+  if (!posterCacheEnabled(config)) return;
+  try {
+    makePosterCanvas(source).toBlob(function(blob) { void storePoster(blob, url, config); }, "image/jpeg", 0.92);
+  } catch (error) {
+    // Direct cross-origin streams may taint the canvas. Playback still works.
+    DEBUG_MESSAGE("Loading frame cannot be exported from this source", error);
+  }
+}
+
+// Migration from older versions: extract a random frame from a cached video,
+// using only its local blob. This decoder is detached and is never displayed.
+function extractCachedFrame(blob, job) {
+  return new Promise(function(resolve) {
+    var decoder = document.createElement("video");
+    var objectURL = URL.createObjectURL(blob);
+    var done = false;
+    var finish = function(result) {
+      if (done) return;
+      done = true;
+      clearTimeout(timeout);
+      job.cancel = null;
+      decoder.onloadedmetadata = decoder.onseeked = decoder.onerror = null;
+      decoder.removeAttribute("src");
+      decoder.load();
+      URL.revokeObjectURL(objectURL);
+      resolve(result || null);
+    };
+    var timeout = setTimeout(function() { finish(null); }, 3000);
+    job.cancel = function() { finish(null); };
+    decoder.muted = true;
+    decoder.playsInline = true;
+    decoder.preload = "auto";
+    decoder.onloadedmetadata = function() {
+      if (!Number.isFinite(decoder.duration) || decoder.duration <= 0) { finish(null); return; }
+      // Stay away from the final boundary and ask the decoder for a real seek.
+      decoder.currentTime = decoder.duration * (0.05 + Math.random() * 0.9);
+    };
+    decoder.onseeked = function() {
+      try {
+        if (decoder.readyState < 2 || !decoder.videoWidth || !decoder.videoHeight) { finish(null); return; }
+        makePosterCanvas(decoder).toBlob(finish, "image/jpeg", 0.92);
+      } catch (error) { finish(null); }
+    };
+    decoder.onerror = function() { finish(null); };
+    decoder.src = objectURL;
+  });
+}
+
+async function loadingPosterFor(url, config, wanted, job) {
+  if (!posterCacheEnabled(config)) return null;
+  try {
+    var key = new URL(url, document.baseURI).href;
+    var posters = await caches.open(Poster_Cache_Name);
+    var response = await posters.match(key);
+    if (!wanted()) return null;
+    if (response) return await response.blob();
+    // Migrate only this film's old browser cache, never another video's frame.
+    var videos = await caches.open(Video_Cache_Name);
+    var videoResponse = await videos.match(key);
+    if (!videoResponse || !wanted()) return null;
+    var videoBlob = await videoResponse.blob();
+    if (!wanted()) return null;
+    var poster = await extractCachedFrame(videoBlob, job);
+    if (poster && wanted()) void storePoster(poster, url, config);
+    return poster;
+  } catch (error) {
+    DEBUG_MESSAGE("No matching cached loading frame available", error);
+    return null;
+  }
+}
+
+function showLoadingPoster(wrap, url, config, wanted) {
+  // Once the selection is known, never keep a preview from another film.
+  var matchingStartup = readStartupPoster(url);
+  try { window.localStorage.setItem(startupPosterKey() + ":selected", url); } catch (error) {}
+  Startup_Poster_Url = url;
+  Startup_Poster = matchingStartup;
+  wrap.style.background = "#000 " + (matchingStartup ? 'url("' + matchingStartup + '")' : "none") +
+    " center / cover no-repeat fixed";
+  if (matchingStartup) return;
+  if (!posterCacheEnabled(config)) return;
+  var poster = document.createElement("img");
+  poster.id = "animated-bg-loading-frame";
+  poster.alt = "";
+  poster.style.visibility = "hidden";
+  var objectURL = null;
+  var job = { cancel: null };
+  var disposed = false;
+  var cleanup = function() {
+    disposed = true;
+    if (job.cancel) job.cancel();
+    poster.remove();
+    if (objectURL) URL.revokeObjectURL(objectURL);
+    objectURL = null;
+  };
+  Active_Poster_Cleanup = cleanup;
+  poster.addEventListener("load", function() {
+    if (!disposed && wanted()) {
+      poster.style.visibility = "visible";
+      saveStartupPoster(poster, url, config);
+    }
+  });
+  poster.addEventListener("error", cleanup);
+  wrap.appendChild(poster);
+  void loadingPosterFor(url, config, function() { return !disposed && wanted(); }, job).then(function(blob) {
+    if (!blob || disposed || !wanted()) return;
+    objectURL = URL.createObjectURL(blob);
+    poster.src = objectURL;
+  });
+}
+
+function releaseBackgroundMedia() {
+  Media_Generation++;
+  if (Active_Poster_Cleanup) Active_Poster_Cleanup();
+  Active_Poster_Cleanup = null;
+  if (Active_Frame !== null) cancelAnimationFrame(Active_Frame);
+  Active_Frame = null;
+  if (Active_Canvas) Active_Canvas.remove();
+  Active_Canvas = null;
+  if (Active_Media) {
+    var old = Active_Media;
+    Active_Media = null;
+    if (old.tagName === "VIDEO") {
+      old.pause();
+      old.removeAttribute("src");
+      old.load();
+    }
+    old.remove();
+  }
+  if (Active_Object_URL) URL.revokeObjectURL(Active_Object_URL);
+  Active_Object_URL = null;
+}
+
+async function setBackgroundMedia(wrap, url, config) {
+  releaseBackgroundMedia();
+  var generation = Media_Generation;
+  var isVideo = !!urlIsVideo(url);
+  var media = document.createElement(isVideo ? "video" : "img");
+  var surface = isVideo ? document.createElement("canvas") : media;
+  var context = isVideo ? surface.getContext("2d", { alpha: false }) : null;
+  var playing = false;
+  var lastFrameTime = -Infinity;
+  var lastMediaTime = -1;
+  var hasVideoFrame = false;
+  Active_Media = media;
+  if (isVideo) Active_Canvas = surface;
+  surface.style.visibility = "hidden";
+  surface.style.background = "#000";
+  var active = function() { return generation === Media_Generation && wrap.isConnected; };
+  // Buffering at the loop boundary must preserve the last decoded frame.
+  var holdFrame = function() {
+    playing = false;
+    if (active() && Active_Frame !== null) {
+      cancelAnimationFrame(Active_Frame);
+      Active_Frame = null;
+    }
+  };
+  var hide = function() {
+    holdFrame();
+    surface.style.visibility = "hidden";
+  };
+  // Never expose the <video>: Android's native overlay is not part of a canvas frame.
+  // Optional poster export is separate; cross-origin playback does not require it.
+  var drawFrame = function(now) {
+    if (!active()) return;
+    Active_Frame = null;
+    if (media.error || media.paused) {
+      hide();
+      return;
+    }
+    if (!playing || media.ended) {
+      if (media.loop) holdFrame();
+      else hide();
+      return;
+    }
+    if (!media.seeking && media.readyState >= 2 && media.videoWidth && media.videoHeight &&
+        now - lastFrameTime >= 1000 / 30 && media.currentTime !== lastMediaTime) {
+      try {
+        // Bound canvas work on tablets; preserve the source aspect ratio for object-fit.
+        var scale = Math.min(1, 1280 / Math.max(media.videoWidth, media.videoHeight));
+        var width = Math.max(1, Math.round(media.videoWidth * scale));
+        var height = Math.max(1, Math.round(media.videoHeight * scale));
+        if (surface.width !== width || surface.height !== height) {
+          surface.width = width;
+          surface.height = height;
+        }
+        context.drawImage(media, 0, 0, width, height);
+        // Only a successfully copied decoded frame may replace the black floor.
+        surface.style.visibility = "visible";
+        if (!hasVideoFrame) {
+          hasVideoFrame = true;
+          if (Active_Poster_Cleanup) Active_Poster_Cleanup();
+          Active_Poster_Cleanup = null;
+          saveCanvasPoster(surface, url, config, media);
+        }
+        lastFrameTime = now;
+        lastMediaTime = media.currentTime;
+      } catch (error) {
+        // A temporary decode gap must not hide a frame already on the canvas.
+        DEBUG_MESSAGE("Cannot draw video frame; retaining previous frame", error);
+      }
+    }
+    Active_Frame = requestAnimationFrame(drawFrame);
+  };
+  var play = function() {
+    try {
+      var result = media.play();
+      if (result) {
+        result.catch(function(error) {
+          hide();
+          DEBUG_MESSAGE("Autoplay blocked; keeping black background", error);
+        });
+      }
+    } catch (error) {
+      hide();
+      DEBUG_MESSAGE("Cannot start video; keeping black background", error);
+    }
+  };
+  if (isVideo) {
+    surface.id = "animated-bg-canvas";
+    media.id = "cinemagraph";
+    // Inline styles apply before insertion, even if HA recreates its shadow styles.
+    media.style.cssText = "position:absolute!important;left:0!important;top:0!important;" +
+      "width:1px!important;height:1px!important;visibility:hidden!important;" +
+      "opacity:0!important;pointer-events:none!important;";
+    media.autoplay = true;
+    media.loop = true;
+    media.muted = true;
+    media.defaultMuted = true;
+    media.controls = false;
+    media.playsInline = true;
+    media.preload = "auto";
+    media.setAttribute("muted", "");
+    media.setAttribute("playsinline", "");
+    media.setAttribute("webkit-playsinline", "");
+    media.setAttribute("disablepictureinpicture", "");
+    media.setAttribute("disableremoteplayback", "");
+    media.setAttribute("aria-hidden", "true");
+    media.tabIndex = -1;
+    media.addEventListener("playing", function() {
+      if (!active() || !context) return;
+      playing = true;
+      lastMediaTime = -1;
+      if (Active_Frame === null) Active_Frame = requestAnimationFrame(drawFrame);
+    });
+    ["pause", "emptied"].forEach(function(event) {
+      media.addEventListener(event, hide);
+    });
+    media.addEventListener("waiting", holdFrame);
+    media.addEventListener("ended", function() {
+      if (media.loop) holdFrame();
+      else hide();
+    });
+    media.addEventListener("error", function() {
+      hide();
+      if (active() && Active_Object_URL) {
+        URL.revokeObjectURL(Active_Object_URL);
+        Active_Object_URL = null;
+        media.src = url;
+        play();
+      }
+    });
+    showLoadingPoster(wrap, url, config, function() { return active() && !hasVideoFrame; });
+    wrap.appendChild(surface);
+  } else {
+    media.alt = "";
+    media.addEventListener("load", function() {
+      if (active()) surface.style.visibility = "visible";
+    });
+    media.addEventListener("error", hide);
+  }
+  wrap.appendChild(media);
+  if (isVideo && !context) {
+    DEBUG_MESSAGE("Canvas unavailable; keeping black background");
+    return;
+  }
+  var blob = isVideo ? await cachedVideo(url, config) : null;
+  // A different view may have been selected during the download.
+  if (!active()) return;
+  if (blob) Active_Object_URL = URL.createObjectURL(blob);
+  media.src = Active_Object_URL || url;
+  if (isVideo) play();
+}
+
 function urlIsVideo(url) {
-  if (url.slice(url.length - 3).toLowerCase() == "mp4" || url.slice(url.length - 4).toLowerCase() == "webm") {
-    return url.slice(url.length - 3).toLowerCase();
+  if (!url || typeof url !== "string") {
+    return false;
   }
-  if (url.slice(url.length - 4).toLowerCase() == "webm") {
-    return url.slice(url.length - 4).toLowerCase();
+
+  // Normalize URL/path and ignore query strings/hash fragments.
+  var clean_url = url.split("?")[0].split("#")[0].toLowerCase();
+  var last_dot = clean_url.lastIndexOf(".");
+  if (last_dot === -1) {
+    return false;
   }
+
+  var extension = clean_url.slice(last_dot + 1);
+  if (extension === "mp4" || extension === "webm") {
+    return extension;
+  }
+
   return false;
 }
 
 //removes lovelace theme background
 function removeDefaultBackground(node, current_config) {
   var background = 'transparent';
-  if (current_config.background) {
+  if (current_config && current_config.background) {
     background = current_config.background;
   }
-  if (node.style.background != background || View_Layout.style.background != 'transparent') {
+  if (node.style.background != background) {
     node.style.background = background;
-    View_Layout.style.background = 'transparent';
   }
 }
 
 //restores lovelace theme background
 function restoreDefaultBackground(node) {
-  View_Layout.style.background = null;
   node.style.background = null;
 }
 
+
 //remove background every 100 milliseconds for 2 seconds because race condition memes
+function applyViewBackground(temp_enabled) {
+  if (!View) return;
+  var config = currentConfig();
+  View.querySelectorAll("hui-view, hui-panel-view, hui-masonry-view, hui-sections-view").forEach(function(node) {
+    if (temp_enabled && config) removeDefaultBackground(node, config);
+    else restoreDefaultBackground(node);
+  });
+}
+
 function processDefaultBackground(temp_enabled) {
+  applyViewBackground(temp_enabled);
   if (!Meme_Remover) {
     Meme_Remover = setInterval(() => {
       getVars();
-      var current_config = currentConfig();
-
-      var view_holder;
-      var view_node = null;
-      var view_node_panel = null;
-
-      if (Root) {
-        view_holder = Root.shadowRoot.getElementById("view");
-
-        if (view_holder) {
-          view_node_panel = view_holder.querySelector("hui-panel-view")
-          view_node = view_holder.querySelector('hui-view');
-        }
-
-        if (view_node || view_node_panel) {
-          //required because ios pre 13.4 bitches out if there is nullish coalescing operator ('??')
-          var iphone_bullshit_fixer = view_node;
-          if (!iphone_bullshit_fixer) {
-            iphone_bullshit_fixer = view_node_panel;
-          }
-          if (temp_enabled) {
-            removeDefaultBackground(iphone_bullshit_fixer, current_config);
-            DEBUG_MESSAGE("Removing view background for configuration:", currentConfig(), true);
-          }
-          else {
-            restoreDefaultBackground(iphone_bullshit_fixer);
-            if (current_config && current_config.reason) {
-              DEBUG_MESSAGE("Current config is disabled because " + current_config.reason, null, true);
-            }
-          }
-          View_Loaded = true;
-        }
-      }
+      applyViewBackground(temp_enabled && enabled());
+      View_Loaded = !!View;
       Meme_Count++;
       if (Meme_Count > 20) {
         clearMemes();
@@ -599,6 +1108,11 @@ function processDefaultBackground(temp_enabled) {
 function clearMemes() {
   clearInterval(Meme_Remover);
   Meme_Remover = null;
+}
+
+function clearRefreshTimer() {
+  clearInterval(Refresh_Timer);
+  Refresh_Timer = null;
 }
 
 function setDebugMode() {
@@ -620,9 +1134,30 @@ function setDebugMode() {
   }
 }
 
+function cleanupDOM(keepBlack) {
+  releaseBackgroundMedia();
+  Previous_Url = null;
+  Previous_State = null;
+  [Root, Hui].forEach(function(node) {
+    if (node && node.shadowRoot) Styled_Roots.add(node.shadowRoot);
+  });
+  Styled_Roots.forEach(function(root) {
+    ["background-video", "animated-bg-style", "animated-bg-panel-style"].forEach(function(id) {
+      var element = root.getElementById(id);
+      if (element) element.remove();
+    });
+  });
+  Styled_Roots.clear();
+  if (!keepBlack) setPageBlack(false);
+}
+
 //main function
 function run() {
   getVars();
+  if (!Hui || !View || !Header || typeof Header.provideHass !== "function") {
+    restart();
+    return;
+  }
   setDebugMode();
   STATUS_MESSAGE("Starting");
   DEBUG_MESSAGE("Starting, Debug mode enabled");
@@ -649,7 +1184,15 @@ function run() {
         if (Loaded) {
           if (current_config && current_config.entity) {
             var current_state = getEntityState(current_config.entity);
-            if (Previous_State != current_state) {
+            var entity_data = Haobj.states[current_config.entity];
+            var current_last_updated = entity_data ? entity_data.last_updated : null;
+            var state_changed = Previous_State != current_state;
+            var force_refresh = current_config.refresh_on_update && current_last_updated !== Previous_Last_Updated;
+            if (state_changed || force_refresh) {
+              if (force_refresh && !state_changed) {
+                Previous_State = null;
+                Previous_Url = null;
+              }
               clearMemes();
               renderBackgroundHTML();
             }
@@ -698,20 +1241,30 @@ function run() {
 }
 
 function restart() {
-  clearInterval(wait_interval);
-  var wait_interval = setInterval(() => {
+  cleanupDOM(true);
+  clearRefreshTimer();
+  clearInterval(Restart_Timer);
+  Restart_Timer = setInterval(() => {
     getVars()
-    if (Hui) {
+    if (Hui && View && Header && typeof Header.provideHass === "function") {
+      clearInterval(Restart_Timer);
+      Restart_Timer = null;
       Previous_Entity = null;
       Previous_State = null;
+      Previous_Last_Updated = null;
       Loaded = false;
       View_Loaded = false;
       clearMemes();
       View_Observer.disconnect();
       run();
-      clearInterval(wait_interval);
     }
   }, 200);
 }
 
 run();
+
+console.info(
+  '%c ANIMATED-BACKGROUND %c v' + Animated_Background_Version + ' ',
+  'color: white; background: #526ecd; font-weight: 700;',
+  'color: white; background: #1c1c1c; font-weight: 700;'
+);
