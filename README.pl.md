@@ -39,12 +39,12 @@ się pojawił. Ten fork to poprawia i usuwa pozostałe przyczyny znaku PLAY:
    wideo w WebView Androida dostaje nakładkę PLAY; tutaj element służy tylko jako
    dekoder.
 6. **Cache jest zarządzany lokalnie.** Wpisy CacheStorage są przycinane do
-   `max_entries` (domyślnie 32), a mapa kadrów do 12 wpisów, więc cache nie
+   `max_entries` (domyślnie 32), a mapa kadrów do 3 wpisów, więc cache nie
    rośnie bez końca.
 7. **Wersja, która mówi, czym jest.** `1.4.0`; szczegóły w `CHANGELOG.md`.
 
-Reszta - filmy zależne od stanu, `entity`, `state_url`, przejścia,
-`video_cache`, `transparent_panel` - działa tak, jak opisał upstream.
+Reszta - filmy zależne od stanu, `entity`, `state_url`, `video_cache`
+i `transparent_panel` - działa tak, jak opisał upstream.
 
 ## Wymagania
 

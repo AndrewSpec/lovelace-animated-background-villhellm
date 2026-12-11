@@ -45,8 +45,8 @@ PLAY glyph:
    cannot grow forever.
 7. **A version that says what it is.** `1.4.0`; see `CHANGELOG.md`.
 
-Everything else - the state-based videos, `entity`, `state_url`, transitions,
-`video_cache`, `transparent_panel` - works as upstream documented it.
+Everything else - the state-based videos, `entity`, `state_url`,
+`video_cache` and `transparent_panel` - works as upstream documented it.
 
 ## Requirements
 
