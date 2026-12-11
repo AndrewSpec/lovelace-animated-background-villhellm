@@ -1,9 +1,9 @@
 # Animated Background configuration example.
 # Copy this whole animated_background block into your dashboard's raw configuration.
-# Replace weather.home with your weather entity if needed.
+# Replace weather.tomorrow_io_dom_daily with your weather entity if needed.
 animated_background:
   default_url: "/local/animated-background/ypy8bw9fgw1zv2b4htp2.hd.mp4"
-  entity: weather.home
+  entity: weather.tomorrow_io_dom_daily
   transparent_panel: true
   video_cache:
     enabled: true
