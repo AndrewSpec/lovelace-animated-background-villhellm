@@ -193,7 +193,7 @@ fi
 # ------------------------------------------------------------------ YAML patch
 YAML="$CONFIG_DIR/configuration.yaml"
 BLOCK='  animated_background_update_video: >-
-    /bin/sh /config/animated-background-haos/update_videos.sh {{ video_id }}'
+    /bin/sh /config/animated-background-haos/update_videos.sh "{{ video_id }}"'
 
 yaml_patched=0
 if ((NO_YAML)); then

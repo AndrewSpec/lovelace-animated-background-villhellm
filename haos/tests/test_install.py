@@ -22,7 +22,7 @@ DOWNLOADER = REPO / "haos" / "update_videos.sh"
 
 SHELL_COMMAND = (
     "  animated_background_update_video: >-\n"
-    "    /bin/sh /config/animated-background-haos/update_videos.sh {{ video_id }}"
+    "    /bin/sh /config/animated-background-haos/update_videos.sh \"{{ video_id }}\""
 )
 
 
