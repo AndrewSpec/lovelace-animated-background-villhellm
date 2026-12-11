@@ -67,7 +67,8 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-anim
 
 Instalator poprosi o długotrwały token dostępowy, żeby utworzyć automatyzację
 odświeżania. Token wygenerujesz w **Profil > Bezpieczeństwo > Długotrwałe tokeny
-dostępu**. Jest używany raz i nie jest zapisywany.
+dostępu** jako administrator (API automatyzacji wymaga uprawnień administratora).
+Jest używany raz i nie jest zapisywany.
 
 Co robi instalator:
 

@@ -316,7 +316,9 @@ fi
 # ------------------------------------------------------------------ verification
 default_id="$(grep -oE '"default"[[:space:]]*:[[:space:]]*"[a-z0-9]{20}"' "$SCRIPT_DIR/sources.json" | grep -oE '[a-z0-9]{20}' | tail -1)"
 if ((!DRY_RUN)); then
-  if curl -fsSI --max-time 10 "$HA_URL/local/animated-background/$default_id.hd.mp4" >/dev/null 2>&1; then
+  if ((NO_VIDEOS)); then
+    log "Video check skipped (--no-videos)"
+  elif curl -fsSI --max-time 10 "$HA_URL/local/animated-background/$default_id.hd.mp4" >/dev/null 2>&1; then
     log "Video check passed: /local/animated-background/$default_id.hd.mp4"
   else
     warn "Could not fetch /local/animated-background/$default_id.hd.mp4 from $HA_URL."

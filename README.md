@@ -67,8 +67,9 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-anim
 ```
 
 The installer asks for a long-lived access token so it can create the refresh
-automation. Create one in **Profile > Security > Long-lived access tokens**.
-It is used once and not stored by the installer.
+automation. Create one in **Profile > Security > Long-lived access tokens** as
+an administrator (the automation API requires admin rights). It is used once
+and not stored by the installer.
 
 What it does:
 
