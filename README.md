@@ -58,6 +58,25 @@ Everything else - the state-based videos, `entity`, `state_url`,
 - Only one Animated Background script may be loaded. If HACS installed the
   original integration/plugin, remove that resource or do not add this one.
 
+## Install with HACS (custom repository)
+
+[![Open your Home Assistant instance and open this repository inside HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=AndrewSpec&repository=lovelace-animated-background&category=plugin)
+
+1. Open HACS, use the three-dot menu and add
+   `https://github.com/AndrewSpec/lovelace-animated-background` as a custom
+   repository of category **Frontend** (Lovelace).
+2. Install **Animated Background (local video fork)** and let HACS add its
+   resource.
+3. Run the installer with `--no-js` so it only adds the local videos, the shell
+   command and the weekly refresh automation:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-animated-background/main/install.sh)" \
+  -s -- --no-js --token "$HA_TOKEN"
+```
+
+Do not add the manual resource from the section below if HACS already added one.
+
 ## Install (recommended)
 
 Open **Terminal & SSH** in Home Assistant and run:

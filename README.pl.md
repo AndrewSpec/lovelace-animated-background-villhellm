@@ -57,6 +57,25 @@ i `transparent_panel` - działa tak, jak opisał upstream.
   zainstalował oryginalną integrację/wtyczkę, usuń tamten resource albo nie
   dodawaj tego.
 
+## Instalacja przez HACS (repozytorium własne)
+
+[![Otwórz HACS w swojej instancji Home Assistant.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=AndrewSpec&repository=lovelace-animated-background&category=plugin)
+
+1. Otwórz HACS, z menu z trzema kropkami dodaj
+   `https://github.com/AndrewSpec/lovelace-animated-background` jako
+   repozytorium własne kategorii **Frontend** (Lovelace).
+2. Zainstaluj **Animated Background (local video fork)** i pozwól HACS dodać
+   zasób.
+3. Uruchom instalator z `--no-js`, żeby dodał tylko lokalne filmy, polecenie
+   powłoki i cotygodniową automatyzację:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/AndrewSpec/lovelace-animated-background/main/install.sh)" \
+  -s -- --no-js --token "$HA_TOKEN"
+```
+
+Jeśli HACS dodał zasób, nie dodawaj ręcznego zasobu z kolejnej sekcji.
+
 ## Instalacja (zalecana)
 
 Otwórz **Terminal & SSH** w Home Assistant i uruchom:
