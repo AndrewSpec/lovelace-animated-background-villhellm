@@ -197,7 +197,8 @@ BLOCK='  animated_background_update_video: >-
 
 yaml_patched=0
 if ((NO_YAML)); then
-  log "Skipping configuration.yaml (--no-yaml)"
+  log "Skipping configuration.yaml (--no-yaml). Add this to configuration.yaml:"
+  sed 's/^/    /' "$SCRIPT_DIR/configuration-snippet.yaml"
 elif grep -qE '^shell_command:[[:space:]]*!include' "$YAML"; then
   die "configuration.yaml uses 'shell_command: !include ...'. Add the entry from configuration-snippet.yaml to that file, then rerun with --no-yaml."
 elif grep -qE '^[[:space:]]+animated_background_update_video:' "$YAML"; then
